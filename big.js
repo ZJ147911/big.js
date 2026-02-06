@@ -1,1045 +1,1148 @@
 /*
  *  big.js v7.0.1
- *  A small, fast, easy-to-use library for arbitrary-precision decimal arithmetic.
+ *  一个小型、快速、易用的任意精度十进制算术库
  *  Copyright (c) 2025 Michael Mclaughlin
  *  https://github.com/MikeMcl/big.js/LICENCE.md
  */
-;(function (GLOBAL) {
-  'use strict';
-  var Big,
-
-
-/************************************** EDITABLE DEFAULTS *****************************************/
-
-
-    // The default values below must be integers within the stated ranges.
-
-    /*
-     * The maximum number of decimal places (DP) of the results of operations involving division:
-     * div and sqrt, and pow with negative exponents.
-     */
-    DP = 20,            // 0 to MAX_DP
-
-    /*
-     * The rounding mode (RM) used when rounding to the above decimal places.
-     *
-     *  0  Towards zero (i.e. truncate, no rounding).       (ROUND_DOWN)
-     *  1  To nearest neighbour. If equidistant, round up.  (ROUND_HALF_UP)
-     *  2  To nearest neighbour. If equidistant, to even.   (ROUND_HALF_EVEN)
-     *  3  Away from zero.                                  (ROUND_UP)
-     */
-    RM = 1,             // 0, 1, 2 or 3
-
-    // The maximum value of DP and Big.DP.
-    MAX_DP = 1E6,       // 0 to 1000000
-
-    // The maximum magnitude of the exponent argument to the pow method.
-    MAX_POWER = 1E6,    // 1 to 1000000
-
-    /*
-     * The negative exponent (NE) at and beneath which toString returns exponential notation.
-     * (JavaScript numbers: -7)
-     * -1000000 is the minimum recommended exponent value of a Big.
-     */
-    NE = -7,            // 0 to -1000000
-
-    /*
-     * The positive exponent (PE) at and above which toString returns exponential notation.
-     * (JavaScript numbers: 21)
-     * 1000000 is the maximum recommended exponent value of a Big, but this limit is not enforced.
-     */
-    PE = 21,            // 0 to 1000000
-
-    /*
-     * When true, an error will be thrown if a primitive number is passed to the Big constructor,
-     * or if valueOf is called, or if toNumber is called on a Big which cannot be converted to a
-     * primitive number without a loss of precision.
-     */
-    STRICT = false,     // true or false
-
-
+/*
+ *  big.js v7.0.1
+ *  一个小型、快速、易用的任意精度十进制算术库
+ *  Copyright (c) 2025 Michael Mclaughlin
+ *  https://github.com/MikeMcl/big.js/LICENCE.md
+ */
+/************************************** 可编辑的默认值 *****************************************/
+/**
+ * 涉及除法运算结果的最大小数位数 (DP)：div、sqrt 和 pow（负指数）
+ * 范围：0 到 MAX_DP
+ */
+const DP = 20;
+/**
+ * 用于舍入到上述小数位数的舍入模式 (RM)
+ *
+ * - 0: 向零舍入（即截断，不舍入）(ROUND_DOWN)
+ * - 1: 向最近邻舍入，等距时向上舍入 (ROUND_HALF_UP)
+ * - 2: 向最近邻舍入，等距时向偶数舍入 (ROUND_HALF_EVEN)
+ * - 3: 远离零舍入 (ROUND_UP)
+ */
+const RM = 1;
+/**
+ * DP 和 Big.DP 的最大值
+ * 范围：0 到 1000000
+ */
+const MAX_DP = 1E6;
+/**
+ * pow 方法的指数参数的最大幅度
+ * 范围：1 到 1000000
+ */
+const MAX_POWER = 1E6;
+/**
+ * 负指数 (NE)，当指数小于等于此值时，toString 返回指数表示法
+ * (JavaScript 数字: -7)
+ * -1000000 是 Big 的最小推荐指数值
+ * 范围：0 到 -1000000
+ */
+const NE = -7;
+/**
+ * 正指数 (PE)，当指数大于等于此值时，toString 返回指数表示法
+ * (JavaScript 数字: 21)
+ * 1000000 是 Big 的最大推荐指数值，但不强制执行此限制
+ * 范围：0 到 1000000
+ */
+const PE = 21;
+/**
+ * 严格模式
+ * 当为 true 时，如果向 Big 构造函数传递原始数字，
+ * 或调用 valueOf，或对无法在不损失精度的情况下转换为原始数字的 Big 调用 toNumber，
+ * 将抛出错误
+ */
+const STRICT = false;
 /**************************************************************************************************/
+/** 错误消息前缀 */
+const NAME = '[big.js] ';
+/** 无效值错误消息 */
+const INVALID = NAME + 'Invalid ';
+/** 无效小数位数错误消息 */
+const INVALID_DP = INVALID + 'decimal places';
+/** 无效舍入模式错误消息 */
+const INVALID_RM = INVALID + 'rounding mode';
+/** 除以零错误消息 */
+const DIV_BY_ZERO = NAME + 'Division by zero';
+/** undefined 的常量引用 */
+const UNDEFINED = void 0;
+/** 匹配有效数字字符串的正则表达式 */
+const NUMERIC = /^-?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
 
-
-    // Error messages.
-    NAME = '[big.js] ',
-    INVALID = NAME + 'Invalid ',
-    INVALID_DP = INVALID + 'decimal places',
-    INVALID_RM = INVALID + 'rounding mode',
-    DIV_BY_ZERO = NAME + 'Division by zero',
-
-    // The shared prototype object.
-    P = {},
-    UNDEFINED = void 0,
-    NUMERIC = /^-?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
-
-
-  /*
-   * Create and return a Big constructor.
-   */
-  function _Big_() {
-
-    /*
-     * The Big constructor and exported function.
-     * Create and return a new instance of a Big number object.
-     *
-     * n {number|string|Big} A numeric value.
-     */
-    function Big(n) {
-      var x = this;
-
-      // Enable constructor usage without new.
-      if (!(x instanceof Big)) {
-        return n === UNDEFINED && arguments.length === 0 ? _Big_() : new Big(n);
-      }
-
-      // Duplicate.
-      if (n instanceof Big) {
-        x.s = n.s;
-        x.e = n.e;
-        x.c = n.c.slice();
-      } else {
-        if (typeof n !== 'string') {
-          if (Big.strict === true && typeof n !== 'bigint') {
-            throw TypeError(INVALID + 'value');
-          }
-
-          // Minus zero?
-          n = n === 0 && 1 / n < 0 ? '-0' : String(n);
-        }
-
-        parse(x, n);
-      }
-
-      // Retain a reference to this Big constructor.
-      // Shadow Big.prototype.constructor which points to Object.
-      x.constructor = Big;
-    }
-
-    Big.prototype = P;
-    Big.DP = DP;
-    Big.RM = RM;
-    Big.NE = NE;
-    Big.PE = PE;
-    Big.strict = STRICT;
-    Big.roundDown = 0;
-    Big.roundHalfUp = 1;
-    Big.roundHalfEven = 2;
-    Big.roundUp = 3;
-
-    return Big;
-  }
-
-
-  /*
-   * Parse the number or string value passed to a Big constructor.
-   *
-   * x {Big} A Big number instance.
-   * n {number|string} A numeric value.
-   */
-  function parse(x, n) {
-    var e, i, nl;
-
+/**
+ * 解析传递给 Big 构造函数的数字或字符串值
+ * @param x - Big 数字实例，将被填充解析结果
+ * @param n - 要解析的数值字符串
+ * @returns 解析后的 Big 实例（即 x）
+ * @throws 如果 n 不是有效的数字字符串，抛出错误
+ */
+function parse(x, n) {
+    let exponent, index, numberLength;
     if (!NUMERIC.test(n)) {
-      throw Error(INVALID + 'number');
+        throw Error(INVALID + 'number');
     }
-
-    // Determine sign.
+    // 确定符号
     x.s = n.charAt(0) == '-' ? (n = n.slice(1), -1) : 1;
-
-    // Decimal point?
-    if ((e = n.indexOf('.')) > -1) n = n.replace('.', '');
-
-    // Exponential form?
-    if ((i = n.search(/e/i)) > 0) {
-
-      // Determine exponent.
-      if (e < 0) e = i;
-      e += +n.slice(i + 1);
-      n = n.substring(0, i);
-    } else if (e < 0) {
-
-      // Integer.
-      e = n.length;
+    // 小数点？
+    if ((exponent = n.indexOf('.')) > -1)
+        n = n.replace('.', '');
+    // 指数形式？
+    if ((index = n.search(/e/i)) > 0) {
+        // 确定指数
+        if (exponent < 0)
+            exponent = index;
+        exponent += +n.slice(index + 1);
+        n = n.substring(0, index);
     }
-
-    nl = n.length;
-
-    // Determine leading zeros.
-    for (i = 0; i < nl && n.charAt(i) == '0';) ++i;
-
-    if (i == nl) {
-
-      // Zero.
-      x.c = [x.e = 0];
-    } else {
-
-      // Determine trailing zeros.
-      for (; nl > 0 && n.charAt(--nl) == '0';);
-      x.e = e - i - 1;
-      x.c = [];
-
-      // Convert string to array of digits without leading/trailing zeros.
-      for (e = 0; i <= nl;) x.c[e++] = +n.charAt(i++);
+    else if (exponent < 0) {
+        // 整数
+        exponent = n.length;
     }
-
+    numberLength = n.length;
+    // 确定前导零
+    for (index = 0; index < numberLength && n.charAt(index) == '0';)
+        ++index;
+    if (index == numberLength) {
+        // 零
+        x.c = [x.e = 0];
+    }
+    else {
+        // 确定尾随零
+        for (; numberLength > 0 && n.charAt(--numberLength) == '0';)
+            ;
+        x.e = exponent - index - 1;
+        x.c = [];
+        // 将字符串转换为数字数组，去除前导/尾随零
+        for (exponent = 0; index <= numberLength;)
+            x.c[exponent++] = +n.charAt(index++);
+    }
     return x;
-  }
+}
 
+/**
+ * 返回一个新 Big，其值为当前 Big 的绝对值
+ * @param x - Big 数字实例
+ * @returns 新的 Big 实例，值为 x 的绝对值
+ */
+function abs(x) {
+    const result = new x.constructor(x);
+    result.s = 1;
+    return result;
+}
 
-  /*
-   * Round Big x to a maximum of sd significant digits using rounding mode rm.
-   *
-   * x {Big} The Big to round.
-   * sd {number} Significant digits: integer, 0 to MAX_DP inclusive.
-   * rm {number} Rounding mode: 0 (down), 1 (half-up), 2 (half-even) or 3 (up).
-   * [more] {boolean} Whether the result of division was truncated.
-   */
-  function round(x, sd, rm, more) {
-    var xc = x.c;
+/**
+ * 比较两个 Big 数字的值
+ * @param x - 第一个 Big 数字实例
+ * @param y - 第二个 Big 数字实例或可转换为 Big 的值
+ * @returns 如果 x > y 返回 1，如果 x < y 返回 -1，如果 x === y 返回 0
+ */
+function cmp(x, y) {
+    let isNegative;
+    const xCoeff = x.c;
+    const yInstance = new x.constructor(y);
+    const yCoeff = yInstance.c;
+    const xSign = x.s;
+    let ySign = yInstance.s;
+    const xExp = x.e;
+    const yExp = yInstance.e;
+    // 任一为零？
+    if (!xCoeff[0] || !yCoeff[0])
+        return !xCoeff[0] ? !yCoeff[0] ? 0 : -ySign : xSign;
+    // 符号不同？
+    if (xSign != ySign)
+        return xSign;
+    isNegative = xSign < 0;
+    // 比较指数
+    if (xExp != yExp)
+        return xExp > yExp ? (isNegative ? -1 : 1) : (isNegative ? 1 : -1);
+    const xLength = xCoeff.length;
+    const yLength = yCoeff.length;
+    const minLength = xLength < yLength ? xLength : yLength;
+    // 逐位比较
+    for (let index = 0; index < minLength; index++) {
+        if (xCoeff[index] != yCoeff[index])
+            return xCoeff[index] > yCoeff[index] ? (isNegative ? -1 : 1) : (isNegative ? 1 : -1);
+    }
+    // 比较长度
+    return xLength == yLength ? 0 : xLength > yLength ? (isNegative ? -1 : 1) : (isNegative ? 1 : -1);
+}
 
-    if (rm === UNDEFINED) rm = x.constructor.RM;
+/*
+ * 使用舍入模式 rm 将 Big x 舍入到最多 sd 位有效数字
+ *
+ * x {Big} 要舍入的 Big
+ * sd {number} 有效数字：整数，0 到 MAX_DP（含）
+ * rm {number} 舍入模式：0 (向下), 1 (四舍五入), 2 (四舍六入五成双) 或 3 (向上)
+ * [more] {boolean} 除法的结果是否被截断
+ */
+function round(x, sd, rm, more) {
+    const xc = x.c;
+    if (rm === UNDEFINED)
+        rm = x.constructor.RM;
     if (rm !== 0 && rm !== 1 && rm !== 2 && rm !== 3) {
-      throw Error(INVALID_RM);
+        throw Error(INVALID_RM);
     }
-
     if (sd < 1) {
-      more =
-        rm === 3 && (more || !!xc[0]) || sd === 0 && (
-        rm === 1 && xc[0] >= 5 ||
-        rm === 2 && (xc[0] > 5 || xc[0] === 5 && (more || xc[1] !== UNDEFINED))
-      );
-
-      xc.length = 1;
-
-      if (more) {
-
-        // 1, 0.1, 0.01, 0.001, 0.0001 etc.
-        x.e = x.e - sd + 1;
-        xc[0] = 1;
-      } else {
-
-        // Zero.
-        xc[0] = x.e = 0;
-      }
-    } else if (sd < xc.length) {
-
-      // xc[sd] is the digit after the digit that may be rounded up.
-      more =
-        rm === 1 && xc[sd] >= 5 ||
-        rm === 2 && (xc[sd] > 5 || xc[sd] === 5 &&
-          (more || xc[sd + 1] !== UNDEFINED || xc[sd - 1] & 1)) ||
-        rm === 3 && (more || !!xc[0]);
-
-      // Remove any digits after the required precision.
-      xc.length = sd;
-
-      // Round up?
-      if (more) {
-
-        // Rounding up may mean the previous digit has to be rounded up.
-        for (; ++xc[--sd] > 9;) {
-          xc[sd] = 0;
-          if (sd === 0) {
-            ++x.e;
-            xc.unshift(1);
-            break;
-          }
+        const shouldRoundUp = rm === 3 && (more || !!xc[0]) || sd === 0 && (rm === 1 && xc[0] >= 5 ||
+            rm === 2 && (xc[0] > 5 || xc[0] === 5 && (more || xc[1] !== UNDEFINED)));
+        more = !!shouldRoundUp;
+        xc.length = 1;
+        if (more) {
+            // 1, 0.1, 0.01, 0.001, 0.0001 等
+            x.e = x.e - sd + 1;
+            xc[0] = 1;
         }
-      }
-
-      // Remove trailing zeros.
-      for (sd = xc.length; !xc[--sd];) xc.pop();
+        else {
+            // 零
+            xc[0] = x.e = 0;
+        }
     }
-
+    else if (sd < xc.length) {
+        // xc[sd] 是可能被向上舍入的数字之后的数字
+        const shouldRoundUp = rm === 1 && xc[sd] >= 5 ||
+            rm === 2 && (xc[sd] > 5 || xc[sd] === 5 &&
+                (more || xc[sd + 1] !== UNDEFINED || (xc[sd - 1] & 1) !== 0)) ||
+            rm === 3 && (more || !!xc[0]);
+        more = !!shouldRoundUp;
+        // 移除所需精度之后的任何数字
+        xc.length = sd;
+        // 向上舍入？
+        if (more) {
+            // 向上舍入可能意味着前一个数字也必须向上舍入
+            for (; ++xc[--sd] > 9;) {
+                xc[sd] = 0;
+                if (sd === 0) {
+                    ++x.e;
+                    xc.unshift(1);
+                    break;
+                }
+            }
+        }
+        // 移除尾随零
+        for (sd = xc.length; !xc[--sd];)
+            xc.pop();
+    }
     return x;
-  }
+}
 
-
-  /*
-   * Return a string representing the value of Big x in normal or exponential notation.
-   * Handles P.toExponential, P.toFixed, P.toJSON, P.toPrecision, P.toString and P.valueOf.
-   */
-  function stringify(x, doExponential, isNonzero) {
-    var e = x.e,
-      s = x.c.join(''),
-      n = s.length;
-
-    // Exponential notation?
-    if (doExponential) {
-      s = s.charAt(0) + (n > 1 ? '.' + s.slice(1) : '') + (e < 0 ? 'e' : 'e+') + e;
-
-    // Normal notation.
-    } else if (e < 0) {
-      for (; ++e;) s = '0' + s;
-      s = '0.' + s;
-    } else if (e > 0) {
-      if (++e > n) {
-        for (e -= n; e--;) s += '0';
-      } else if (e < n) {
-        s = s.slice(0, e) + '.' + s.slice(e);
-      }
-    } else if (n > 1) {
-      s = s.charAt(0) + '.' + s.slice(1);
-    }
-
-    return x.s < 0 && isNonzero ? '-' + s : s;
-  }
-
-
-  // Prototype/instance methods
-
-
-  /*
-   * Return a new Big whose value is the absolute value of this Big.
-   */
-  P.abs = function () {
-    var x = new this.constructor(this);
-    x.s = 1;
-    return x;
-  };
-
-
-  /*
-   * Return 1 if the value of this Big is greater than the value of Big y,
-   *       -1 if the value of this Big is less than the value of Big y, or
-   *        0 if they have the same value.
-   */
-  P.cmp = function (y) {
-    var isneg,
-      x = this,
-      xc = x.c,
-      yc = (y = new x.constructor(y)).c,
-      i = x.s,
-      j = y.s,
-      k = x.e,
-      l = y.e;
-
-    // Either zero?
-    if (!xc[0] || !yc[0]) return !xc[0] ? !yc[0] ? 0 : -j : i;
-
-    // Signs differ?
-    if (i != j) return i;
-
-    isneg = i < 0;
-
-    // Compare exponents.
-    if (k != l) return k > l ^ isneg ? 1 : -1;
-
-    j = (k = xc.length) < (l = yc.length) ? k : l;
-
-    // Compare digit by digit.
-    for (i = -1; ++i < j;) {
-      if (xc[i] != yc[i]) return xc[i] > yc[i] ^ isneg ? 1 : -1;
-    }
-
-    // Compare lengths.
-    return k == l ? 0 : k > l ^ isneg ? 1 : -1;
-  };
-
-
-  /*
-   * Return a new Big whose value is the value of this Big divided by the value of Big y, rounded,
-   * if necessary, to a maximum of Big.DP decimal places using rounding mode Big.RM.
-   */
-  P.div = function (y) {
-    var x = this,
-      Big = x.constructor,
-      a = x.c,                  // dividend
-      b = (y = new Big(y)).c,   // divisor
-      k = x.s == y.s ? 1 : -1,
-      dp = Big.DP;
-
+/**
+ * 返回一个新 Big，其值为当前 Big 除以 Big y 的值，必要时舍入
+ * 最多保留 Big.DP 位小数，使用舍入模式 Big.RM
+ * @param x - 被除数 Big 数字实例
+ * @param y - 除数 Big 数字实例或可转换为 Big 的值
+ * @returns 新的 Big 实例，值为 x / y
+ */
+function div(x, y) {
+    const Big = x.constructor;
+    const dividend = x.c; // 被除数
+    const yInstance = new Big(y);
+    const divisor = yInstance.c; // 除数
+    const resultSign = x.s == yInstance.s ? 1 : -1;
+    const dp = Big.DP;
     if (dp !== ~~dp || dp < 0 || dp > MAX_DP) {
-      throw Error(INVALID_DP);
+        throw Error(INVALID_DP);
     }
-
-    // Divisor is zero?
-    if (!b[0]) {
-      throw Error(DIV_BY_ZERO);
+    // 除数为零？
+    if (!divisor[0]) {
+        throw Error(DIV_BY_ZERO);
     }
-
-    // Dividend is 0? Return +-0.
-    if (!a[0]) {
-      y.s = k;
-      y.c = [y.e = 0];
-      return y;
+    // 被除数为 0？返回 +-0
+    if (!dividend[0]) {
+        yInstance.s = resultSign;
+        yInstance.c = [yInstance.e = 0];
+        return yInstance;
     }
-
-    var bl, bt, n, cmp, ri,
-      bz = b.slice(),
-      ai = bl = b.length,
-      al = a.length,
-      r = a.slice(0, bl),   // remainder
-      rl = r.length,
-      q = y,                // quotient
-      qc = q.c = [],
-      qi = 0,
-      p = dp + (q.e = x.e - y.e) + 1;    // precision of the result
-
-    q.s = k;
-    k = p < 0 ? 0 : p;
-
-    // Create version of divisor with leading zero.
-    bz.unshift(0);
-
-    // Add zeros to make remainder as long as divisor.
-    for (; rl++ < bl;) r.push(0);
-
+    let divisorLength, digit, comparison = 0, remainderIndex;
+    const divisorWithLeadingZero = divisor.slice();
+    let dividendIndex = divisorLength = divisor.length;
+    const dividendLength = dividend.length;
+    let remainder = dividend.slice(0, divisorLength); // 余数
+    let remainderLength = remainder.length;
+    const quotient = yInstance; // 商
+    const quotientCoeff = [];
+    quotient.c = quotientCoeff;
+    let quotientIndex = 0;
+    let precision = dp + (quotient.e = x.e - yInstance.e) + 1; // 结果的精度
+    quotient.s = resultSign;
+    let precisionLimit = precision < 0 ? 0 : precision;
+    // 创建带前导零的除数版本
+    divisorWithLeadingZero.unshift(0);
+    // 添加零使余数与除数一样长
+    for (; remainderLength++ < divisorLength;)
+        remainder.push(0);
     do {
-
-      // n is how many times the divisor goes into current remainder.
-      for (n = 0; n < 10; n++) {
-
-        // Compare divisor and remainder.
-        if (bl != (rl = r.length)) {
-          cmp = bl > rl ? 1 : -1;
-        } else {
-          for (ri = -1, cmp = 0; ++ri < bl;) {
-            if (b[ri] != r[ri]) {
-              cmp = b[ri] > r[ri] ? 1 : -1;
-              break;
+        // digit 是除数进入当前余数的次数
+        for (digit = 0; digit < 10; digit++) {
+            // 比较除数和余数
+            if (divisorLength != (remainderLength = remainder.length)) {
+                comparison = divisorLength > remainderLength ? 1 : -1;
             }
-          }
-        }
-
-        // If divisor < remainder, subtract divisor from remainder.
-        if (cmp < 0) {
-
-          // Remainder can't be more than 1 digit longer than divisor.
-          // Equalise lengths using divisor with extra leading zero?
-          for (bt = rl == bl ? b : bz; rl;) {
-            if (r[--rl] < bt[rl]) {
-              ri = rl;
-              for (; ri && !r[--ri];) r[ri] = 9;
-              --r[ri];
-              r[rl] += 10;
+            else {
+                comparison = 0;
+                for (remainderIndex = 0; remainderIndex < divisorLength; remainderIndex++) {
+                    if (divisor[remainderIndex] != remainder[remainderIndex]) {
+                        comparison = divisor[remainderIndex] > remainder[remainderIndex] ? 1 : -1;
+                        break;
+                    }
+                }
             }
-            r[rl] -= bt[rl];
-          }
-
-          for (; !r[0];) r.shift();
-        } else {
-          break;
+            // 如果除数 < 余数，从余数中减去除数
+            if (comparison < 0) {
+                // 余数不能比除数长超过 1 位
+                // 使用带额外前导零的除数来等长？
+                const divisorToUse = remainderLength == divisorLength ? divisor : divisorWithLeadingZero;
+                for (let remainderPos = remainderLength; remainderPos;) {
+                    remainderPos--;
+                    if (remainder[remainderPos] < divisorToUse[remainderPos]) {
+                        remainderIndex = remainderPos;
+                        for (; remainderIndex && !remainder[--remainderIndex];)
+                            remainder[remainderIndex] = 9;
+                        --remainder[remainderIndex];
+                        remainder[remainderPos] += 10;
+                    }
+                    remainder[remainderPos] -= divisorToUse[remainderPos];
+                }
+                for (; !remainder[0];)
+                    remainder.shift();
+            }
+            else {
+                break;
+            }
         }
-      }
-
-      // Add the digit n to the result array.
-      qc[qi++] = cmp ? n : ++n;
-
-      // Update the remainder.
-      if (r[0] && cmp) r[rl] = a[ai] || 0;
-      else r = [a[ai]];
-
-    } while ((ai++ < al || r[0] !== UNDEFINED) && k--);
-
-    // Leading zero? Do not remove if result is simply zero (qi == 1).
-    if (!qc[0] && qi != 1) {
-
-      // There can't be more than one zero.
-      qc.shift();
-      q.e--;
-      p--;
+        // 将数字 digit 添加到结果数组
+        quotientCoeff[quotientIndex++] = (comparison !== 0) ? digit : ++digit;
+        // 更新余数
+        if (remainder[0] && comparison)
+            remainder[remainderLength] = dividend[dividendIndex] || 0;
+        else
+            remainder = [dividend[dividendIndex]];
+    } while ((dividendIndex++ < dividendLength || remainder[0] !== undefined) && precisionLimit--);
+    // 前导零？如果结果只是零（quotientIndex == 1），不要移除
+    if (!quotientCoeff[0] && quotientIndex != 1) {
+        // 不能有超过一个零
+        quotientCoeff.shift();
+        quotient.e--;
+        precision--;
     }
+    // 舍入？
+    if (quotientIndex > precision)
+        round(quotient, precision, Big.RM, remainder[0] !== undefined);
+    return quotient;
+}
 
-    // Round?
-    if (qi > p) round(q, p, Big.RM, r[0] !== UNDEFINED);
+/**
+ * 判断当前 Big 的值是否等于 Big y 的值
+ * @param x - 第一个 Big 数字实例
+ * @param y - 第二个 Big 数字实例或可转换为 Big 的值
+ * @returns 如果 x === y 返回 true，否则返回 false
+ */
+function eq(x, y) {
+    const cmp = x.constructor.prototype.cmp;
+    return cmp.call(x, y) === 0;
+}
 
-    return q;
-  };
+/**
+ * 判断当前 Big 的值是否大于 Big y 的值
+ * @param x - 第一个 Big 数字实例
+ * @param y - 第二个 Big 数字实例或可转换为 Big 的值
+ * @returns 如果 x > y 返回 true，否则返回 false
+ */
+function gt(x, y) {
+    const cmp = x.constructor.prototype.cmp;
+    return cmp.call(x, y) > 0;
+}
 
+/**
+ * 判断当前 Big 的值是否大于或等于 Big y 的值
+ * @param x - 第一个 Big 数字实例
+ * @param y - 第二个 Big 数字实例或可转换为 Big 的值
+ * @returns 如果 x >= y 返回 true，否则返回 false
+ */
+function gte(x, y) {
+    const cmp = x.constructor.prototype.cmp;
+    return cmp.call(x, y) > -1;
+}
 
-  /*
-   * Return true if the value of this Big is equal to the value of Big y, otherwise return false.
-   */
-  P.eq = function (y) {
-    return this.cmp(y) === 0;
-  };
+/**
+ * 判断当前 Big 的值是否小于 Big y 的值
+ * @param x - 第一个 Big 数字实例
+ * @param y - 第二个 Big 数字实例或可转换为 Big 的值
+ * @returns 如果 x < y 返回 true，否则返回 false
+ */
+function lt(x, y) {
+    const cmp = x.constructor.prototype.cmp;
+    return cmp.call(x, y) < 0;
+}
 
+/**
+ * 判断当前 Big 的值是否小于或等于 Big y 的值
+ * @param x - 第一个 Big 数字实例
+ * @param y - 第二个 Big 数字实例或可转换为 Big 的值
+ * @returns 如果 x <= y 返回 true，否则返回 false
+ */
+function lte(x, y) {
+    const cmp = x.constructor.prototype.cmp;
+    return cmp.call(x, y) < 1;
+}
 
-  /*
-   * Return true if the value of this Big is greater than the value of Big y, otherwise return
-   * false.
-   */
-  P.gt = function (y) {
-    return this.cmp(y) > 0;
-  };
-
-
-  /*
-   * Return true if the value of this Big is greater than or equal to the value of Big y, otherwise
-   * return false.
-   */
-  P.gte = function (y) {
-    return this.cmp(y) > -1;
-  };
-
-
-  /*
-   * Return true if the value of this Big is less than the value of Big y, otherwise return false.
-   */
-  P.lt = function (y) {
-    return this.cmp(y) < 0;
-  };
-
-
-  /*
-   * Return true if the value of this Big is less than or equal to the value of Big y, otherwise
-   * return false.
-   */
-  P.lte = function (y) {
-    return this.cmp(y) < 1;
-  };
-
-
-  /*
-   * Return a new Big whose value is the value of this Big minus the value of Big y.
-   */
-  P.minus = P.sub = function (y) {
-    var i, j, t, xlty,
-      x = this,
-      Big = x.constructor,
-      a = x.s,
-      b = (y = new Big(y)).s;
-
-    // Signs differ?
-    if (a != b) {
-      y.s = -b;
-      return x.plus(y);
+/**
+ * 返回一个新 Big，其值为当前 Big 减去 Big y 的值
+ * @param x - 被减数 Big 数字实例
+ * @param y - 减数 Big 数字实例或可转换为 Big 的值
+ * @returns 新的 Big 实例，值为 x - y
+ */
+function minus(x, y) {
+    let index, length, temp;
+    let xLessThanY;
+    const Big = x.constructor;
+    const xSign = x.s;
+    const yInstance = new Big(y);
+    let ySign = yInstance.s;
+    // 符号不同？
+    if (xSign != ySign) {
+        yInstance.s = -ySign;
+        const plus = x.constructor.prototype.plus;
+        return plus.call(x, yInstance);
     }
-
-    var xc = x.c.slice(),
-      xe = x.e,
-      yc = y.c,
-      ye = y.e;
-
-    // Either zero?
-    if (!xc[0] || !yc[0]) {
-      if (yc[0]) {
-        y.s = -b;
-      } else if (xc[0]) {
-        y = new Big(x);
-      } else {
-        y.s = 1;
-      }
-      return y;
-    }
-
-    // Determine which is the bigger number. Prepend zeros to equalise exponents.
-    if (a = xe - ye) {
-
-      if (xlty = a < 0) {
-        a = -a;
-        t = xc;
-      } else {
-        ye = xe;
-        t = yc;
-      }
-
-      t.reverse();
-      for (b = a; b--;) t.push(0);
-      t.reverse();
-    } else {
-
-      // Exponents equal. Check digit by digit.
-      j = ((xlty = xc.length < yc.length) ? xc : yc).length;
-
-      for (a = b = 0; b < j; b++) {
-        if (xc[b] != yc[b]) {
-          xlty = xc[b] < yc[b];
-          break;
+    let xCoeff = x.c.slice();
+    let xExp = x.e;
+    let yCoeff = yInstance.c;
+    let yExp = yInstance.e;
+    // 任一为零？
+    if (!xCoeff[0] || !yCoeff[0]) {
+        if (yCoeff[0]) {
+            yInstance.s = -ySign;
         }
-      }
+        else if (xCoeff[0]) {
+            return new Big(x);
+        }
+        else {
+            yInstance.s = 1;
+        }
+        return yInstance;
     }
-
-    // x < y? Point xc to the array of the bigger number.
-    if (xlty) {
-      t = xc;
-      xc = yc;
-      yc = t;
-      y.s = -y.s;
+    // 确定哪个数字更大。前置零以等化指数
+    let exponentDiff = xExp - yExp;
+    if (exponentDiff) {
+        if (xLessThanY = exponentDiff < 0) {
+            exponentDiff = -exponentDiff;
+            temp = xCoeff;
+        }
+        else {
+            yExp = xExp;
+            temp = yCoeff;
+        }
+        temp.reverse();
+        for (let zeroCount = exponentDiff; zeroCount--;)
+            temp.push(0);
+        temp.reverse();
     }
-
+    else {
+        // 指数相等。逐位检查
+        length = ((xLessThanY = xCoeff.length < yCoeff.length) ? xCoeff : yCoeff).length;
+        for (exponentDiff = index = 0; index < length; index++) {
+            if (xCoeff[index] != yCoeff[index]) {
+                xLessThanY = xCoeff[index] < yCoeff[index];
+                break;
+            }
+        }
+    }
+    // x < y？将 xCoeff 指向较大数字的数组
+    if (xLessThanY) {
+        temp = xCoeff;
+        xCoeff = yCoeff;
+        yCoeff = temp;
+        yInstance.s = -yInstance.s;
+    }
     /*
-     * Append zeros to xc if shorter. No need to add zeros to yc if shorter as subtraction only
-     * needs to start at yc.length.
+     * 如果 xCoeff 较短，追加零。如果 yCoeff 较短，不需要添加零，因为减法只需要从 yCoeff.length 开始
      */
-    if ((b = (j = yc.length) - (i = xc.length)) > 0) for (; b--;) xc[i++] = 0;
-
-    // Subtract yc from xc.
-    for (b = i; j > a;) {
-      if (xc[--j] < yc[j]) {
-        for (i = j; i && !xc[--i];) xc[i] = 9;
-        --xc[i];
-        xc[j] += 10;
-      }
-
-      xc[j] -= yc[j];
+    const yLength = yCoeff.length;
+    const xLength = xCoeff.length;
+    if ((length = yLength - xLength) > 0) {
+        for (let zeroCount = length; zeroCount--;)
+            xCoeff[xLength + zeroCount] = 0;
     }
-
-    // Remove trailing zeros.
-    for (; xc[--b] === 0;) xc.pop();
-
-    // Remove leading zeros and adjust exponent accordingly.
-    for (; xc[0] === 0;) {
-      xc.shift();
-      --ye;
-    }
-
-    if (!xc[0]) {
-
-      // n - n = +0
-      y.s = 1;
-
-      // Result must be zero.
-      xc = [ye = 0];
-    }
-
-    y.c = xc;
-    y.e = ye;
-
-    return y;
-  };
-
-
-  /*
-   * Return a new Big whose value is the value of this Big modulo the value of Big y.
-   */
-  P.mod = function (y) {
-    var ygtx,
-      x = this,
-      Big = x.constructor,
-      a = x.s,
-      b = (y = new Big(y)).s;
-
-    if (!y.c[0]) {
-      throw Error(DIV_BY_ZERO);
-    }
-
-    x.s = y.s = 1;
-    ygtx = y.cmp(x) == 1;
-    x.s = a;
-    y.s = b;
-
-    if (ygtx) return new Big(x);
-
-    a = Big.DP;
-    b = Big.RM;
-    Big.DP = Big.RM = 0;
-    x = x.div(y);
-    Big.DP = a;
-    Big.RM = b;
-
-    return this.minus(x.times(y));
-  };
-
-
-  /*
-   * Return a new Big whose value is the value of this Big negated.
-   */
-  P.neg = function () {
-    var x = new this.constructor(this);
-    x.s = -x.s;
-    return x;
-  };
-
-
-  /*
-   * Return a new Big whose value is the value of this Big plus the value of Big y.
-   */
-  P.plus = P.add = function (y) {
-    var e, k, t,
-      x = this,
-      Big = x.constructor;
-
-    y = new Big(y);
-
-    // Signs differ?
-    if (x.s != y.s) {
-      y.s = -y.s;
-      return x.minus(y);
-    }
-
-    var xe = x.e,
-      xc = x.c,
-      ye = y.e,
-      yc = y.c;
-
-    // Either zero?
-    if (!xc[0] || !yc[0]) {
-      if (!yc[0]) {
-        if (xc[0]) {
-          y = new Big(x);
-        } else {
-          y.s = x.s;
+    // 从 xCoeff 中减去 yCoeff
+    for (index = xCoeff.length; index > exponentDiff;) {
+        index--;
+        if (xCoeff[index] < yCoeff[index]) {
+            let borrowIndex = index;
+            for (; borrowIndex && !xCoeff[--borrowIndex];)
+                xCoeff[borrowIndex] = 9;
+            --xCoeff[borrowIndex];
+            xCoeff[index] += 10;
         }
-      }
-      return y;
+        xCoeff[index] -= yCoeff[index];
     }
-
-    xc = xc.slice();
-
-    // Prepend zeros to equalise exponents.
-    // Note: reverse faster than unshifts.
-    if (e = xe - ye) {
-      if (e > 0) {
-        ye = xe;
-        t = yc;
-      } else {
-        e = -e;
-        t = xc;
-      }
-
-      t.reverse();
-      for (; e--;) t.push(0);
-      t.reverse();
+    // 移除尾随零
+    for (index = xCoeff.length; xCoeff[--index] === 0;)
+        xCoeff.pop();
+    // 移除前导零并相应调整指数
+    for (; xCoeff[0] === 0;) {
+        xCoeff.shift();
+        --yExp;
     }
-
-    // Point xc to the longer array.
-    if (xc.length - yc.length < 0) {
-      t = yc;
-      yc = xc;
-      xc = t;
+    if (!xCoeff[0]) {
+        // n - n = +0
+        yInstance.s = 1;
+        // 结果必须为零
+        xCoeff = [yExp = 0];
     }
+    yInstance.c = xCoeff;
+    yInstance.e = yExp;
+    return yInstance;
+}
 
-    e = yc.length;
-
-    // Only start adding at yc.length - 1 as the further digits of xc can be left as they are.
-    for (k = 0; e; xc[e] %= 10) k = (xc[--e] = xc[e] + yc[e] + k) / 10 | 0;
-
-    // No need to check for zero, as +x + +y != 0 && -x + -y != 0
-
-    if (k) {
-      xc.unshift(k);
-      ++ye;
+/**
+ * 返回一个新 Big，其值为当前 Big 对 Big y 取模的值
+ * @param x - 被除数 Big 数字实例
+ * @param y - 除数 Big 数字实例或可转换为 Big 的值
+ * @returns 新的 Big 实例，值为 x % y
+ */
+function mod(x, y) {
+    let yGreaterThanX;
+    const Big = x.constructor;
+    const xSign = x.s;
+    const yInstance = new Big(y);
+    const ySign = yInstance.s;
+    if (!yInstance.c[0]) {
+        throw Error(DIV_BY_ZERO);
     }
+    const cmp = x.constructor.prototype.cmp;
+    x.s = yInstance.s = 1;
+    yGreaterThanX = cmp.call(yInstance, x) == 1;
+    x.s = xSign;
+    yInstance.s = ySign;
+    if (yGreaterThanX)
+        return new Big(x);
+    const savedDP = Big.DP;
+    const savedRM = Big.RM;
+    Big.DP = Big.RM = 0;
+    const div = x.constructor.prototype.div;
+    const times = x.constructor.prototype.times;
+    const minus = x.constructor.prototype.minus;
+    const divResult = div.call(x, yInstance);
+    const timesResult = times.call(divResult, yInstance);
+    const result = minus.call(x, timesResult);
+    Big.DP = savedDP;
+    Big.RM = savedRM;
+    return result;
+}
 
-    // Remove trailing zeros.
-    for (e = xc.length; xc[--e] === 0;) xc.pop();
+/**
+ * 返回一个新 Big，其值为当前 Big 的负值
+ * @param x - Big 数字实例
+ * @returns 新的 Big 实例，值为 -x
+ */
+function neg(x) {
+    const result = new x.constructor(x);
+    result.s = -x.s;
+    return result;
+}
 
-    y.c = xc;
-    y.e = ye;
-
-    return y;
-  };
-
-
-  /*
-   * Return a Big whose value is the value of this Big raised to the power n.
-   * If n is negative, round to a maximum of Big.DP decimal places using rounding
-   * mode Big.RM.
-   *
-   * n {number} Integer, -MAX_POWER to MAX_POWER inclusive.
-   */
-  P.pow = function (n) {
-    var x = this,
-      one = new x.constructor('1'),
-      y = one,
-      isneg = n < 0;
-
-    if (n !== ~~n || n < -MAX_POWER || n > MAX_POWER) {
-      throw Error(INVALID + 'exponent');
+/**
+ * 返回一个新 Big，其值为当前 Big 加上 Big y 的值
+ * @param x - 第一个 Big 数字实例
+ * @param y - 第二个 Big 数字实例或可转换为 Big 的值
+ * @returns 新的 Big 实例，值为 x + y
+ */
+function plus(x, y) {
+    let exponentDiff, carry, temp;
+    const Big = x.constructor;
+    const yInstance = new Big(y);
+    // 符号不同？
+    if (x.s != yInstance.s) {
+        yInstance.s = -yInstance.s;
+        const minus = x.constructor.prototype.minus;
+        return minus.call(x, yInstance);
     }
+    let xExp = x.e;
+    let xCoeff = x.c;
+    let yExp = yInstance.e;
+    let yCoeff = yInstance.c;
+    // 任一为零？
+    if (!xCoeff[0] || !yCoeff[0]) {
+        if (!yCoeff[0]) {
+            if (xCoeff[0]) {
+                return new Big(x);
+            }
+            else {
+                yInstance.s = x.s;
+            }
+        }
+        return yInstance;
+    }
+    xCoeff = xCoeff.slice();
+    // 前置零以等化指数
+    // 注意：reverse 比 unshift 快
+    if (exponentDiff = xExp - yExp) {
+        if (exponentDiff > 0) {
+            yExp = xExp;
+            temp = yCoeff;
+        }
+        else {
+            exponentDiff = -exponentDiff;
+            temp = xCoeff;
+        }
+        temp.reverse();
+        for (let zeroCount = exponentDiff; zeroCount--;)
+            temp.push(0);
+        temp.reverse();
+    }
+    // 将 xCoeff 指向较长的数组
+    if (xCoeff.length - yCoeff.length < 0) {
+        temp = yCoeff;
+        yCoeff = xCoeff;
+        xCoeff = temp;
+    }
+    let yLength = yCoeff.length;
+    // 只从 yCoeff.length - 1 开始相加，因为 xCoeff 的进一步数字可以保持不变
+    for (carry = 0; yLength; xCoeff[yLength] %= 10) {
+        yLength--;
+        carry = (xCoeff[yLength] = xCoeff[yLength] + yCoeff[yLength] + carry) / 10 | 0;
+    }
+    // 不需要检查零，因为 +x + +y != 0 && -x + -y != 0
+    if (carry) {
+        xCoeff.unshift(carry);
+        ++yExp;
+    }
+    // 移除尾随零
+    for (let index = xCoeff.length; xCoeff[--index] === 0;)
+        xCoeff.pop();
+    yInstance.c = xCoeff;
+    yInstance.e = yExp;
+    return yInstance;
+}
 
-    if (isneg) n = -n;
-
+/**
+ * 返回一个 Big，其值为当前 Big 的 n 次幂
+ * 如果 n 为负数，使用舍入模式 Big.RM 舍入到最多 Big.DP 位小数
+ * @param x - Big 数字实例（底数）
+ * @param exponent - 指数，整数，-MAX_POWER 到 MAX_POWER（含）
+ * @returns 新的 Big 实例，值为 x 的 exponent 次幂
+ */
+function pow(x, exponent) {
+    const BigConstructor = x.constructor;
+    const one = new BigConstructor('1');
+    let result = one;
+    const isNegative = exponent < 0;
+    if (exponent !== ~~exponent || exponent < -MAX_POWER || exponent > MAX_POWER) {
+        throw Error(INVALID + 'exponent');
+    }
+    let power = isNegative ? -exponent : exponent;
+    let base = x;
+    const times = x.constructor.prototype.times;
+    const div = x.constructor.prototype.div;
     for (;;) {
-      if (n & 1) y = y.times(x);
-      n >>= 1;
-      if (!n) break;
-      x = x.times(x);
+        if (power & 1)
+            result = times.call(result, base);
+        power >>= 1;
+        if (!power)
+            break;
+        base = times.call(base, base);
     }
+    return isNegative ? div.call(one, result) : result;
+}
 
-    return isneg ? one.div(y) : y;
-  };
-
-
-  /*
-   * Return a new Big whose value is the value of this Big rounded to a maximum precision of sd
-   * significant digits using rounding mode rm, or Big.RM if rm is not specified.
-   *
-   * sd {number} Significant digits: integer, 1 to MAX_DP inclusive.
-   * rm? {number} Rounding mode: 0 (down), 1 (half-up), 2 (half-even) or 3 (up).
-   */
-  P.prec = function (sd, rm) {
+/**
+ * 返回一个新 Big，其值为当前 Big 舍入到最多 sd 位有效数字
+ * 使用舍入模式 rm，如果未指定 rm 则使用 Big.RM
+ * @param x - Big 数字实例
+ * @param sd - 有效数字：整数，1 到 MAX_DP（含）
+ * @param rm - 舍入模式：0 (向下), 1 (四舍五入), 2 (四舍六入五成双) 或 3 (向上)，如果未指定则使用 Big.RM
+ * @returns 新的 Big 实例，值为舍入后的结果
+ */
+function prec(x, sd, rm) {
     if (sd !== ~~sd || sd < 1 || sd > MAX_DP) {
-      throw Error(INVALID + 'precision');
+        throw Error(INVALID + 'precision');
     }
-    return round(new this.constructor(this), sd, rm);
-  };
+    return round(new x.constructor(x), sd, rm);
+}
 
-
-  /*
-   * Return a new Big whose value is the value of this Big rounded to a maximum of dp decimal places
-   * using rounding mode rm, or Big.RM if rm is not specified.
-   * If dp is negative, round to an integer which is a multiple of 10**-dp.
-   * If dp is not specified, round to 0 decimal places.
-   *
-   * dp? {number} Integer, -MAX_DP to MAX_DP inclusive.
-   * rm? {number} Rounding mode: 0 (down), 1 (half-up), 2 (half-even) or 3 (up).
-   */
-  P.round = function (dp, rm) {
-    if (dp === UNDEFINED) dp = 0;
+/**
+ * 返回一个新 Big，其值为当前 Big 舍入到最多 dp 位小数
+ * 使用舍入模式 rm，如果未指定 rm 则使用 Big.RM
+ * 如果 dp 为负数，舍入到 10**-dp 的倍数的整数
+ * 如果未指定 dp，舍入到 0 位小数
+ * @param x - Big 数字实例
+ * @param dp - 小数位数：整数，-MAX_DP 到 MAX_DP（含），如果未指定则默认为 0
+ * @param rm - 舍入模式：0 (向下), 1 (四舍五入), 2 (四舍六入五成双) 或 3 (向上)，如果未指定则使用 Big.RM
+ * @returns 新的 Big 实例，值为舍入后的结果
+ */
+function roundMethod(x, dp, rm) {
+    if (dp === UNDEFINED)
+        dp = 0;
     else if (dp !== ~~dp || dp < -MAX_DP || dp > MAX_DP) {
-      throw Error(INVALID_DP);
+        throw Error(INVALID_DP);
     }
-    return round(new this.constructor(this), dp + this.e + 1, rm);
-  };
+    return round(new x.constructor(x), dp + x.e + 1, rm);
+}
 
-
-  /*
-   * Return a new Big whose value is the square root of the value of this Big, rounded, if
-   * necessary, to a maximum of Big.DP decimal places using rounding mode Big.RM.
-   */
-  P.sqrt = function () {
-    var r, c, t,
-      x = this,
-      Big = x.constructor,
-      s = x.s,
-      e = x.e,
-      half = new Big('0.5');
-
-    // Zero?
-    if (!x.c[0]) return new Big(x);
-
-    // Negative?
-    if (s < 0) {
-      throw Error(NAME + 'No square root');
+/**
+ * 返回表示 Big x 值的字符串，使用普通或指数表示法
+ * 此函数被 toExponential, toFixed, toJSON, toPrecision, toString 和 valueOf 方法使用
+ * @param x - Big 数字实例
+ * @param doExponential - 是否使用指数表示法
+ * @param isNonzero - 是否为零值，用于决定是否显示负号
+ * @returns 格式化后的字符串
+ */
+function stringify(x, doExponential, isNonzero) {
+    let exponent = x.e;
+    let string = x.c.join('');
+    const length = string.length;
+    // 指数表示法？
+    if (doExponential) {
+        string = string.charAt(0) + (length > 1 ? '.' + string.slice(1) : '') + (exponent < 0 ? 'e' : 'e+') + exponent;
+        // 普通表示法
     }
-
-    // Estimate.
-    s = Math.sqrt(+stringify(x, true, true));
-
-    // Math.sqrt underflow/overflow?
-    // Re-estimate: pass x coefficient to Math.sqrt as integer, then adjust the result exponent.
-    if (s === 0 || s === 1 / 0) {
-      c = x.c.join('');
-      if (!(c.length + e & 1)) c += '0';
-      s = Math.sqrt(c);
-      e = ((e + 1) / 2 | 0) - (e < 0 || e & 1);
-      r = new Big((s == 1 / 0 ? '5e' : (s = s.toExponential()).slice(0, s.indexOf('e') + 1)) + e);
-    } else {
-      r = new Big(s + '');
+    else if (exponent < 0) {
+        for (; ++exponent;)
+            string = '0' + string;
+        string = '0.' + string;
     }
+    else if (exponent > 0) {
+        if (++exponent > length) {
+            for (exponent -= length; exponent--;)
+                string += '0';
+        }
+        else if (exponent < length) {
+            string = string.slice(0, exponent) + '.' + string.slice(exponent);
+        }
+    }
+    else if (length > 1) {
+        string = string.charAt(0) + '.' + string.slice(1);
+    }
+    return x.s < 0 && isNonzero ? '-' + string : string;
+}
 
-    e = r.e + (Big.DP += 4);
-
-    // Newton-Raphson iteration.
+/**
+ * 返回一个新 Big，其值为当前 Big 的平方根，必要时舍入
+ * 最多保留 Big.DP 位小数，使用舍入模式 Big.RM
+ * @param x - Big 数字实例（必须为非负数）
+ * @returns 新的 Big 实例，值为 x 的平方根
+ * @throws 如果 x 为负数，抛出错误
+ */
+function sqrt(x) {
+    let result, coeffString, previousResult;
+    const Big = x.constructor;
+    const xSign = x.s;
+    let xExp = x.e;
+    const half = new Big('0.5');
+    // 零？
+    if (!x.c[0])
+        return new Big(x);
+    // 负数？
+    if (xSign < 0) {
+        throw Error(NAME + 'No square root');
+    }
+    // 估算
+    let sqrtValue = Math.sqrt(+stringify(x, true, true));
+    // Math.sqrt 下溢/上溢？
+    // 重新估算：将 x 系数作为整数传递给 Math.sqrt，然后调整结果指数
+    if (sqrtValue === 0 || !isFinite(sqrtValue)) {
+        coeffString = x.c.join('');
+        if (!((coeffString.length + xExp) & 1))
+            coeffString += '0';
+        sqrtValue = Math.sqrt(+coeffString);
+        xExp = ((xExp + 1) / 2 | 0) - ((xExp < 0 || (xExp & 1)) ? 1 : 0);
+        if (!isFinite(sqrtValue)) {
+            result = new Big('5e' + xExp);
+        }
+        else {
+            const expStr = sqrtValue.toExponential();
+            result = new Big(expStr.slice(0, expStr.indexOf('e') + 1) + xExp);
+        }
+    }
+    else {
+        result = new Big(sqrtValue + '');
+    }
+    const precision = result.e + (Big.DP += 4);
+    const div = x.constructor.prototype.div;
+    const plus = x.constructor.prototype.plus;
+    const times = x.constructor.prototype.times;
+    // 牛顿-拉夫逊迭代
     do {
-      t = r;
-      r = half.times(t.plus(x.div(t)));
-    } while (t.c.slice(0, e).join('') !== r.c.slice(0, e).join(''));
+        previousResult = result;
+        const divResult = div.call(x, previousResult);
+        const plusResult = plus.call(previousResult, divResult);
+        result = times.call(half, plusResult);
+    } while (previousResult.c.slice(0, precision).join('') !== result.c.slice(0, precision).join(''));
+    return round(result, (Big.DP -= 4) + result.e + 1, Big.RM);
+}
 
-    return round(r, (Big.DP -= 4) + r.e + 1, Big.RM);
-  };
-
-
-  /*
-   * Return a new Big whose value is the value of this Big times the value of Big y.
-   */
-  P.times = P.mul = function (y) {
-    var c,
-      x = this,
-      Big = x.constructor,
-      xc = x.c,
-      yc = (y = new Big(y)).c,
-      a = xc.length,
-      b = yc.length,
-      i = x.e,
-      j = y.e;
-
-    // Determine sign of result.
-    y.s = x.s == y.s ? 1 : -1;
-
-    // Return signed 0 if either 0.
-    if (!xc[0] || !yc[0]) {
-      y.c = [y.e = 0];
-      return y;
+/**
+ * 返回一个新 Big，其值为当前 Big 乘以 Big y 的值
+ * @param x - 第一个 Big 数字实例
+ * @param y - 第二个 Big 数字实例或可转换为 Big 的值
+ * @returns 新的 Big 实例，值为 x * y
+ */
+function times(x, y) {
+    let resultCoeff;
+    const Big = x.constructor;
+    let xCoeff = x.c;
+    const yInstance = new Big(y);
+    let yCoeff = yInstance.c;
+    let xLength = xCoeff.length;
+    let yLength = yCoeff.length;
+    const xExp = x.e;
+    let yExp = yInstance.e;
+    // 确定结果的符号
+    yInstance.s = x.s == yInstance.s ? 1 : -1;
+    // 任一为零？返回带符号的 0
+    if (!xCoeff[0] || !yCoeff[0]) {
+        yInstance.c = [yInstance.e = 0];
+        return yInstance;
     }
-
-    // Initialise exponent of result as x.e + y.e.
-    y.e = i + j;
-
-    // If array xc has fewer digits than yc, swap xc and yc, and lengths.
-    if (a < b) {
-      c = xc;
-      xc = yc;
-      yc = c;
-      j = a;
-      a = b;
-      b = j;
+    // 将结果指数初始化为 x.e + y.e
+    yInstance.e = xExp + yExp;
+    // 如果数组 xCoeff 的数字少于 yCoeff，交换 xCoeff 和 yCoeff，以及长度
+    if (xLength < yLength) {
+        const temp = xCoeff;
+        xCoeff = yCoeff;
+        yCoeff = temp;
+        const tempLength = xLength;
+        xLength = yLength;
+        yLength = tempLength;
+        const tempExp = xExp;
+        yExp = tempExp;
     }
-
-    // Initialise coefficient array of result with zeros.
-    for (c = new Array(j = a + b); j--;) c[j] = 0;
-
-    // Multiply.
-
-    // i is initially xc.length.
-    for (i = b; i--;) {
-      b = 0;
-
-      // a is yc.length.
-      for (j = a + i; j > i;) {
-
-        // Current sum of products at this digit position, plus carry.
-        b = c[j] + yc[i] * xc[j - i - 1] + b;
-        c[j--] = b % 10;
-
-        // carry
-        b = b / 10 | 0;
-      }
-
-      c[j] = b;
+    // 用零初始化结果的系数数组
+    let resultLength = xLength + yLength;
+    resultCoeff = new Array(resultLength);
+    for (let index = resultLength; index--;)
+        resultCoeff[index] = 0;
+    // 相乘
+    // 从 yLength 开始
+    for (let yIndex = yLength; yIndex--;) {
+        let carry = 0;
+        // 从 xLength + yIndex 到 yIndex
+        for (let resultIndex = xLength + yIndex; resultIndex > yIndex;) {
+            resultIndex--;
+            // 此数字位置的当前乘积和，加上进位
+            carry = resultCoeff[resultIndex] + yCoeff[yIndex] * xCoeff[resultIndex - yIndex - 1] + carry;
+            resultCoeff[resultIndex] = carry % 10;
+            // 进位
+            carry = carry / 10 | 0;
+        }
+        resultCoeff[yIndex] = carry;
     }
+    // 如果有最终进位，增加结果指数，否则移除前导零
+    if (resultCoeff[0])
+        ++yInstance.e;
+    else
+        resultCoeff.shift();
+    // 移除尾随零
+    for (let index = resultCoeff.length; !resultCoeff[--index];)
+        resultCoeff.pop();
+    yInstance.c = resultCoeff;
+    return yInstance;
+}
 
-    // Increment result exponent if there is a final carry, otherwise remove leading zero.
-    if (b) ++y.e;
-    else c.shift();
-
-    // Remove trailing zeros.
-    for (i = c.length; !c[--i];) c.pop();
-    y.c = c;
-
-    return y;
-  };
-
-
-  /*
-   * Return a string representing the value of this Big in exponential notation rounded to dp fixed
-   * decimal places using rounding mode rm, or Big.RM if rm is not specified.
-   *
-   * dp? {number} Decimal places: integer, 0 to MAX_DP inclusive.
-   * rm? {number} Rounding mode: 0 (down), 1 (half-up), 2 (half-even) or 3 (up).
-   */
-  P.toExponential = function (dp, rm) {
-    var x = this,
-      n = x.c[0];
-
+/**
+ * 返回表示当前 Big 值的字符串，使用指数表示法
+ * 舍入到 dp 位固定小数，使用舍入模式 rm，如果未指定 rm 则使用 Big.RM
+ * @param x - Big 数字实例
+ * @param dp - 小数位数：整数，0 到 MAX_DP（含），如果未指定则不进行舍入
+ * @param rm - 舍入模式：0 (向下), 1 (四舍五入), 2 (四舍六入五成双) 或 3 (向上)，如果未指定则使用 Big.RM
+ * @returns 指数表示法的字符串
+ */
+function toExponential(x, dp, rm) {
+    const n = x.c[0];
     if (dp !== UNDEFINED) {
-      if (dp !== ~~dp || dp < 0 || dp > MAX_DP) {
-        throw Error(INVALID_DP);
-      }
-      x = round(new x.constructor(x), ++dp, rm);
-      for (; x.c.length < dp;) x.c.push(0);
+        if (dp !== ~~dp || dp < 0 || dp > MAX_DP) {
+            throw Error(INVALID_DP);
+        }
+        const BigConstructor = x.constructor;
+        x = round(new BigConstructor(x), ++dp, rm);
+        for (; x.c.length < dp;)
+            x.c.push(0);
     }
-
     return stringify(x, true, !!n);
-  };
+}
 
-
-  /*
-   * Return a string representing the value of this Big in normal notation rounded to dp fixed
-   * decimal places using rounding mode rm, or Big.RM if rm is not specified.
-   *
-   * dp? {number} Decimal places: integer, 0 to MAX_DP inclusive.
-   * rm? {number} Rounding mode: 0 (down), 1 (half-up), 2 (half-even) or 3 (up).
-   *
-   * (-0).toFixed(0) is '0', but (-0.1).toFixed(0) is '-0'.
-   * (-0).toFixed(1) is '0.0', but (-0.01).toFixed(1) is '-0.0'.
-   */
-  P.toFixed = function (dp, rm) {
-    var x = this,
-      n = x.c[0];
-
+/**
+ * 返回表示当前 Big 值的字符串，使用普通表示法
+ * 舍入到 dp 位固定小数，使用舍入模式 rm，如果未指定 rm 则使用 Big.RM
+ *
+ * 注意：(-0).toFixed(0) 是 '0'，但 (-0.1).toFixed(0) 是 '-0'
+ * (-0).toFixed(1) 是 '0.0'，但 (-0.01).toFixed(1) 是 '-0.0'
+ * @param x - Big 数字实例
+ * @param dp - 小数位数：整数，0 到 MAX_DP（含），如果未指定则不进行舍入
+ * @param rm - 舍入模式：0 (向下), 1 (四舍五入), 2 (四舍六入五成双) 或 3 (向上)，如果未指定则使用 Big.RM
+ * @returns 普通表示法的字符串
+ */
+function toFixed(x, dp, rm) {
+    const n = x.c[0];
     if (dp !== UNDEFINED) {
-      if (dp !== ~~dp || dp < 0 || dp > MAX_DP) {
-        throw Error(INVALID_DP);
-      }
-      x = round(new x.constructor(x), dp + x.e + 1, rm);
-
-      // x.e may have changed if the value is rounded up.
-      for (dp = dp + x.e + 1; x.c.length < dp;) x.c.push(0);
+        if (dp !== ~~dp || dp < 0 || dp > MAX_DP) {
+            throw Error(INVALID_DP);
+        }
+        const BigConstructor = x.constructor;
+        x = round(new BigConstructor(x), dp + x.e + 1, rm);
+        // 如果向上舍入，x.e 可能已更改
+        for (dp = dp + x.e + 1; x.c.length < dp;)
+            x.c.push(0);
     }
-
     return stringify(x, false, !!n);
-  };
+}
 
-
-  /*
-   * Return a string representing the value of this Big.
-   * Return exponential notation if this Big has a positive exponent equal to or greater than
-   * Big.PE, or a negative exponent equal to or less than Big.NE.
-   * Omit the sign for negative zero.
-   */
-  P.toJSON = P.toString = function () {
-    var x = this,
-      Big = x.constructor;
+/**
+ * 返回表示当前 Big 值的字符串
+ * 如果当前 Big 的正指数大于或等于 Big.PE，或负指数小于或等于 Big.NE，返回指数表示法
+ * 省略负零的符号
+ * @param x - Big 数字实例
+ * @returns 字符串表示，可能使用指数表示法
+ */
+function toString(x) {
+    const Big = x.constructor;
     return stringify(x, x.e <= Big.NE || x.e >= Big.PE, !!x.c[0]);
-  };
+}
+// toJSON 使用相同实现
+const toJSON = toString;
 
-
-  /*
-   * Return the value of this Big as a primitve number.
-   */
-  P.toNumber = function () {
-    var n = +stringify(this, true, true);
-    if (this.constructor.strict === true && !this.eq(n.toString())) {
-      throw Error(NAME + 'Imprecise conversion');
+/**
+ * 返回当前 Big 作为原始数字的值
+ * 如果 Big.strict 为 true，且转换后的数字无法精确表示原值，将抛出错误
+ * @param x - Big 数字实例
+ * @returns JavaScript 数字
+ * @throws 如果 Big.strict 为 true 且转换不精确，抛出错误
+ */
+function toNumber(x) {
+    const n = +stringify(x, true, true);
+    if (x.constructor.strict === true) {
+        const eq = x.constructor.prototype.eq;
+        if (!eq.call(x, n.toString())) {
+            throw Error(NAME + 'Imprecise conversion');
+        }
     }
     return n;
-  };
+}
 
-
-  /*
-   * Return a string representing the value of this Big rounded to sd significant digits using
-   * rounding mode rm, or Big.RM if rm is not specified.
-   * Use exponential notation if sd is less than the number of digits necessary to represent
-   * the integer part of the value in normal notation.
-   *
-   * sd {number} Significant digits: integer, 1 to MAX_DP inclusive.
-   * rm? {number} Rounding mode: 0 (down), 1 (half-up), 2 (half-even) or 3 (up).
-   */
-  P.toPrecision = function (sd, rm) {
-    var x = this,
-      Big = x.constructor,
-      n = x.c[0];
-
+/**
+ * 返回表示当前 Big 值的字符串，舍入到 sd 位有效数字
+ * 使用舍入模式 rm，如果未指定 rm 则使用 Big.RM
+ * 如果 sd 小于表示普通表示法中值的整数部分所需的数字数，使用指数表示法
+ * @param x - Big 数字实例
+ * @param sd - 有效数字：整数，1 到 MAX_DP（含），如果未指定则不进行舍入
+ * @param rm - 舍入模式：0 (向下), 1 (四舍五入), 2 (四舍六入五成双) 或 3 (向上)，如果未指定则使用 Big.RM
+ * @returns 字符串表示，可能使用指数表示法
+ */
+function toPrecision(x, sd, rm) {
+    const Big = x.constructor;
+    const n = x.c[0];
     if (sd !== UNDEFINED) {
-      if (sd !== ~~sd || sd < 1 || sd > MAX_DP) {
-        throw Error(INVALID + 'precision');
-      }
-      x = round(new Big(x), sd, rm);
-      for (; x.c.length < sd;) x.c.push(0);
+        if (sd !== ~~sd || sd < 1 || sd > MAX_DP) {
+            throw Error(INVALID + 'precision');
+        }
+        x = round(new Big(x), sd, rm);
+        for (; x.c.length < sd;)
+            x.c.push(0);
     }
+    return stringify(x, sd !== undefined && (sd <= x.e || x.e <= Big.NE || x.e >= Big.PE), !!n);
+}
 
-    return stringify(x, sd <= x.e || x.e <= Big.NE || x.e >= Big.PE, !!n);
-  };
-
-
-  /*
-   * Return a string representing the value of this Big.
-   * Return exponential notation if this Big has a positive exponent equal to or greater than
-   * Big.PE, or a negative exponent equal to or less than Big.NE.
-   * Include the sign for negative zero.
-   */
-  P.valueOf = function () {
-    var x = this,
-      Big = x.constructor;
+/**
+ * 返回表示当前 Big 值的字符串
+ * 如果当前 Big 的正指数大于或等于 Big.PE，或负指数小于或等于 Big.NE，返回指数表示法
+ * 包含负零的符号
+ * @param x - Big 数字实例
+ * @returns 字符串表示，可能使用指数表示法
+ * @throws 如果 Big.strict 为 true，抛出错误（valueOf 在严格模式下被禁用）
+ */
+function valueOf(x) {
+    const Big = x.constructor;
     if (Big.strict === true) {
-      throw Error(NAME + 'valueOf disallowed');
+        throw Error(NAME + 'valueOf disallowed');
     }
     return stringify(x, x.e <= Big.NE || x.e >= Big.PE, true);
-  };
+}
 
+/**
+ * Big 类 - 一个用于任意精度十进制算术的类
+ *
+ * 用于处理需要高精度的数学运算，避免 JavaScript 浮点数精度问题
+ *
+ * @example
+ * ```typescript
+ * const x = new Big(0.1);
+ * const y = new Big(0.2);
+ * const result = x.plus(y); // 0.3，而不是 0.30000000000000004
+ * ```
+ */
+let Big$1 = class Big {
+    /**
+     * Big 构造函数
+     * 创建并返回一个新的 Big 数字对象实例
+     *
+     * @param n - 数值，可以是数字、字符串、BigInt 或另一个 Big 实例
+     * @example
+     * ```typescript
+     * const x = new Big(123);
+     * const y = new Big('123.456');
+     * const z = new Big(x); // 复制
+     * ```
+     * @throws 如果 Big.strict 为 true 且传入的值不是字符串或 BigInt，抛出 TypeError
+     * @throws 如果传入的字符串不是有效的数字格式，抛出 Error
+     */
+    constructor(n) {
+        // 复制
+        if (n instanceof Big) {
+            this.s = n.s;
+            this.e = n.e;
+            this.c = n.c.slice();
+        }
+        else {
+            if (typeof n !== 'string') {
+                if (Big.strict === true && typeof n !== 'bigint') {
+                    throw TypeError(INVALID + 'value');
+                }
+                // 负零？
+                n = n === 0 && 1 / n < 0 ? '-0' : String(n);
+            }
+            parse(this, n);
+        }
+    }
+    // 方法实现
+    abs() {
+        return abs(this);
+    }
+    cmp(y) {
+        return cmp(this, y);
+    }
+    div(y) {
+        return div(this, y);
+    }
+    eq(y) {
+        return eq(this, y);
+    }
+    gt(y) {
+        return gt(this, y);
+    }
+    gte(y) {
+        return gte(this, y);
+    }
+    lt(y) {
+        return lt(this, y);
+    }
+    lte(y) {
+        return lte(this, y);
+    }
+    minus(y) {
+        return minus(this, y);
+    }
+    sub(y) {
+        return this.minus(y);
+    }
+    mod(y) {
+        return mod(this, y);
+    }
+    neg() {
+        return neg(this);
+    }
+    plus(y) {
+        return plus(this, y);
+    }
+    add(y) {
+        return this.plus(y);
+    }
+    pow(n) {
+        return pow(this, n);
+    }
+    prec(sd, rm) {
+        return prec(this, sd, rm);
+    }
+    round(dp, rm) {
+        return roundMethod(this, dp, rm);
+    }
+    sqrt() {
+        return sqrt(this);
+    }
+    times(y) {
+        return times(this, y);
+    }
+    mul(y) {
+        return this.times(y);
+    }
+    toExponential(dp, rm) {
+        return toExponential(this, dp, rm);
+    }
+    toFixed(dp, rm) {
+        return toFixed(this, dp, rm);
+    }
+    toJSON() {
+        return toJSON(this);
+    }
+    toString() {
+        return toString(this);
+    }
+    toNumber() {
+        return toNumber(this);
+    }
+    toPrecision(sd, rm) {
+        return toPrecision(this, sd, rm);
+    }
+    valueOf() {
+        return valueOf(this);
+    }
+};
+/** 默认小数位数：涉及除法运算结果的最大小数位数 */
+Big$1.DP = DP;
+/** 默认舍入模式：0 (向下), 1 (四舍五入), 2 (四舍六入五成双) 或 3 (向上) */
+Big$1.RM = RM;
+/** 负指数阈值：当指数小于等于此值时，toString 返回指数表示法 */
+Big$1.NE = NE;
+/** 正指数阈值：当指数大于等于此值时，toString 返回指数表示法 */
+Big$1.PE = PE;
+/** 严格模式：为 true 时，对精度损失会抛出错误 */
+Big$1.strict = STRICT;
+/** 舍入模式：向下舍入（向零舍入） */
+Big$1.roundDown = 0;
+/** 舍入模式：四舍五入（向最近邻舍入，等距时向上舍入） */
+Big$1.roundHalfUp = 1;
+/** 舍入模式：四舍六入五成双（向最近邻舍入，等距时向偶数舍入） */
+Big$1.roundHalfEven = 2;
+/** 舍入模式：向上舍入（远离零舍入） */
+Big$1.roundUp = 3;
+/**
+ * 创建函数形式的构造函数，支持不使用 new 调用
+ * @param n - 数值，可以是数字、字符串、BigInt 或另一个 Big 实例
+ * @returns Big 实例
+ * @internal
+ */
+function BigConstructor(n) {
+    return new Big$1(n);
+}
+// 复制静态属性到函数
+Object.assign(BigConstructor, {
+    DP: Big$1.DP,
+    RM: Big$1.RM,
+    NE: Big$1.NE,
+    PE: Big$1.PE,
+    strict: Big$1.strict,
+    roundDown: Big$1.roundDown,
+    roundHalfUp: Big$1.roundHalfUp,
+    roundHalfEven: Big$1.roundHalfEven,
+    roundUp: Big$1.roundUp,
+    prototype: Big$1.prototype
+});
+// 类型断言
+const BigClass = BigConstructor;
 
-  // Export
+/*
+ *  big.js v7.0.1
+ *  一个小型、快速、易用的任意精度十进制算术库
+ *  Copyright (c) 2025 Michael Mclaughlin
+ *  https://github.com/MikeMcl/big.js/LICENCE.md
+ */
+// 导出 Big
+const Big = BigClass;
+// 设置默认导出和命名导出
+Big.default = Big;
+Big.Big = Big;
 
-
-  Big = _Big_();
-
-  Big['default'] = Big.Big = Big;
-
-  //AMD.
-  if (typeof define === 'function' && define.amd) {
-    define(function () { return Big; });
-
-  // Node and other CommonJS-like environments that support module.exports.
-  } else if (typeof module !== 'undefined' && module.exports) {
-    module.exports = Big;
-
-  //Browser.
-  } else {
-    GLOBAL.Big = Big;
-  }
-})(this);
+export { Big as default };
+//# sourceMappingURL=big.js.map
